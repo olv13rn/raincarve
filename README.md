@@ -15,7 +15,20 @@ The erosion is written in [Blood](https://github.com/anomalyco/blood). A little 
 
 ## Install
 
-You need a Mac with Apple silicon, macOS 15 or later, and Blender 4.2 or later. It has only been tried in Blender 5.2.
+You need Blender 4.2 or later, on one of these:
+
+- a Mac with Apple silicon and macOS 15 or later
+- a 64-bit Windows 10 or 11 PC with an Intel or AMD processor
+
+The same download works on both.
+
+| Tested on | Blender |
+|---|---|
+| A Mac with Apple silicon | 5.2 |
+| A GitHub PC with Windows Server 2025 | 5.2 and 4.2 |
+
+It hasn't been tried on a home Windows 10 or 11 PC yet. If you try it on one, please
+[say how it went](https://github.com/olv13rn/raincarve/issues).
 
 1. Download [raincarve.zip](https://github.com/olv13rn/raincarve/releases/latest/download/raincarve.zip). If your
    browser unzips it, download it again with that turned off, because Blender needs the zip itself.
@@ -25,7 +38,7 @@ You need a Mac with Apple silicon, macOS 15 or later, and Blender 4.2 or later. 
 
 1. Select a landscape in Object Mode.
 2. Press N to open the sidebar, and pick the Raincarve tab.
-3. Set the sliders and click **Make It Rain**. Cmd-Z undoes it.
+3. Set the sliders and click **Make It Rain**. Cmd-Z undoes it, or Ctrl-Z on Windows.
 
 ![The Raincarve tab, with its three sliders and its button](pictures/panel.png)
 
@@ -44,7 +57,10 @@ You need a Mac with Apple silicon, macOS 15 or later, and Blender 4.2 or later. 
 
 ## Work on it
 
-You need Blood. `./build.sh` makes `raincarve.zip`, and `./test.sh` runs every test. The ones for the add-on run in a temporary Blender setup, so yours isn't touched.
+You need Blood. `./build.sh` makes a `raincarve.zip` for the kind of computer you're on, and `./test.sh` runs every test. The ones for the add-on run in a temporary Blender setup, so yours isn't touched.
+
+GitHub builds the library for both systems and tests the add-on on Windows after every push. Pushing a tag like `v0.2.0`
+releases it if everything passed.
 
 ## Licence
 

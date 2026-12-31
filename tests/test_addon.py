@@ -148,7 +148,8 @@ class Rain(unittest.TestCase):
         for name in ("rain", "strength", "detail"):
             self.assertTrue(hasattr(bpy.context.scene.raincarve, name))
 
-    def test_a_million_points_takes_seconds(self):
+    # About 12 seconds on an Apple M-series Mac. The limit leaves room for GitHub's slower machines.
+    def test_a_million_points_takes_under_a_minute(self):
         obj = landscape(1024)
         before = heights(obj.data)
         start = time.perf_counter()
@@ -156,7 +157,7 @@ class Rain(unittest.TestCase):
         took = time.perf_counter() - start
         print(f"\nTIME {len(obj.data.vertices):,} points in {took:.2f} seconds")
         self.assertFalse((heights(obj.data) == before).all())
-        self.assertLess(took, 20)
+        self.assertLess(took, 60)
 
 
 result = unittest.main(argv=["raincarve"], exit=False, verbosity=2).result

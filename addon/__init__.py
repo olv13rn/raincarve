@@ -1,12 +1,14 @@
-"""Carve valleys and gullies into a landscape with simulated rain. The rain itself is in raincarve.dylib, written in Blood."""
+"""Carve valleys and gullies into a landscape with simulated rain. The rain itself is a library written in Blood."""
 import ctypes
 import math
 import os
+import sys
 
 import bpy
 import numpy as np
 
 DONE, TOO_SMALL, BAD_MESH = 0, 1, 2
+LIBRARIES = {"darwin": "raincarve.dylib", "win32": "raincarve.dll"}
 # Fewer points across than this and the valleys come out rough.
 FINE_ENOUGH = 100
 
@@ -21,11 +23,13 @@ def library():
     """The Blood library, loaded the first time it's needed."""
     global _library
     if _library is None:
-        path = os.path.join(os.path.dirname(__file__), "raincarve.dylib")
         try:
-            lib = ctypes.CDLL(path)
-        except OSError as error:
-            raise Problem("Raincarve couldn't start on this computer. It needs a Mac with Apple silicon and macOS 15 or later") from error
+            lib = ctypes.CDLL(os.path.join(os.path.dirname(__file__), LIBRARIES[sys.platform]))
+        except (KeyError, OSError) as error:
+            raise Problem(
+                "Raincarve couldn't start on this computer. "
+                "It needs a Mac with Apple silicon and macOS 15 or later, or a 64-bit Windows PC"
+            ) from error
         lib.raincarve_carve.restype = ctypes.c_int32
         lib.raincarve_carve.argtypes = [
             ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t,

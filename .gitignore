@@ -7,7 +7,8 @@
 *.o
 *.obj
 /raincarve
-/raincarve.h
+/out/
 /raincarve.zip
 /addon/raincarve.dylib
+/addon/raincarve.dll
 __pycache__/

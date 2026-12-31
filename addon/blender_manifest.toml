@@ -1,11 +1,11 @@
 schema_version = "1.0.0"
 id = "raincarve"
-version = "0.1.0"
+version = "0.2.0"
 name = "Raincarve"
 tagline = "Carve valleys and gullies into landscapes with simulated rain"
 maintainer = "olv13rn"
 type = "add-on"
 tags = ["Mesh", "Object"]
 blender_version_min = "4.2.0"
-platforms = ["macos-arm64"]
+platforms = ["macos-arm64", "windows-x64"]
 license = ["SPDX:GPL-3.0-or-later"]
