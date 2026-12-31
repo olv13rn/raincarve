@@ -1,0 +1,147 @@
+# Builds the library on a Mac and on Windows, packs both into one add-on, and tests it in Blender on Windows.
+# Pushing a tag like v0.2.0 also releases it, if every test passed.
+name: Build and test
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: 0.0.28
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  library:
+    strategy:
+      matrix:
+        include:
+          - os: macos-15
+            library: raincarve.dylib
+          - os: windows-2025
+            library: raincarve.dll
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Blood on macOS
+        if: runner.os == 'macOS'
+        run: |
+          file=blood-$BLOOD_VERSION-macos-arm64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$file" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$file"
+          curl -fsSL -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh"
+          cd "$RUNNER_TEMP"
+          printf '%s\n' \
+            "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1  $file" \
+            "29e42b571c5a519500dd65a94a285d20ade25f9a953f78c935f139309b526251  install.sh" | tee sums.txt | shasum -a 256 -c
+          sh install.sh --archive "$file" --checksums sums.txt
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install Blood on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $script = "$env:RUNNER_TEMP\install.ps1"
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile $script
+          if ((Get-FileHash $script).Hash -ne 'f61a2ef0cac6a53b01fede3aec66e14a67085d99371b6b1c7f7e8d3a12a784af') { throw 'The Blood installer changed' }
+          & $script -Version $env:BLOOD_VERSION -ExpectedSha256 096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b -InstallRoot "$env:RUNNER_TEMP\blood" -NoPathUpdate
+          "$env:RUNNER_TEMP\blood\bin" >> $env:GITHUB_PATH
+          'C:\Program Files\LLVM\bin' >> $env:GITHUB_PATH
+
+      - name: Check and test the Blood code
+        run: |
+          blood check
+          blood test
+
+      - name: Build the library
+        run: ./build.sh library
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.library }}
+          path: addon/${{ matrix.library }}
+          if-no-files-found: error
+
+  addon:
+    needs: library
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - blender: 5.2.3
+            folder: Blender5.2
+            sha256: 723f08a4401502561eb763cdeacf8745b31e5f3f154d287d3830d97cf75dc2fb
+          - blender: 4.2.23
+            folder: Blender4.2
+            sha256: 82e791475779a7342424a480bdde9a20b43710da9264c60346125aa16cd910cb
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: addon
+          merge-multiple: true
+
+      - name: Get Blender
+        run: |
+          file=blender-${{ matrix.blender }}-windows-x64.zip
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$file" "https://download.blender.org/release/${{ matrix.folder }}/$file"
+          echo "${{ matrix.sha256 }}  $file" | sha256sum -c
+          7z x -y -bso0 "$file"
+          echo "BLENDER=$(cygpath -u "$RUNNER_TEMP")/${file%.zip}/blender.exe" >> "$GITHUB_ENV"
+
+      - name: Pack the add-on
+        run: |
+          ls -l addon
+          test -s addon/raincarve.dylib && test -s addon/raincarve.dll
+          ./build.sh pack
+
+      - name: Test the add-on in Blender
+        run: ./test.sh addon
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.blender == '5.2.3'
+        with:
+          name: raincarve.zip
+          path: raincarve.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: addon
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: raincarve.zip
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -q "^version = \"${GITHUB_REF_NAME#v}\"$" addon/blender_manifest.toml
+          { cat .github/release-notes.md; printf '\nSHA-256 of `raincarve.zip`:\n\n```\n%s\n```\n' "$(sha256sum raincarve.zip | cut -d' ' -f1)"; } > notes.md
+          gh release create "$GITHUB_REF_NAME" raincarve.zip --repo "$GITHUB_REPOSITORY" --title "Raincarve ${GITHUB_REF_NAME#v}" --notes-file notes.md
