@@ -1,0 +1,139 @@
+/// Raindrops that run downhill, picking up ground where it's steep and dropping it where it's flat.
+namespace raincarve
+
+/// How much rain falls. `strength` is from 0 to 1, and the same `seed` always gives the same rain.
+@derive(Copy)
+pub struct Rain { drops: u64, strength: f32 = 0.5, seed: u64 = 1 }
+
+/// How many places a drop crosses before it dries up.
+const STEPS: u64 = 64
+/// How much a drop keeps going the way it was, from 0 to 1.
+const INERTIA: f32 = 0.05
+/// How much ground a full, fast drop can carry for each step down.
+const CARRY: f32 = 2.0
+/// How much of its spare room a drop fills at each step, and how much of its extra load it leaves.
+const PICK_UP: f32 = 0.3
+const PUT_DOWN: f32 = 0.3
+const GRAVITY: f32 = 1.0
+const DRYING: f32 = 0.02
+/// How much speed a drop loses at each step, which stops it speeding up for ever.
+const DRAG: f32 = 0.1
+/// How far from a drop the ground wears away.
+const REACH: u64 = 2
+
+/// The ground under a drop: its height and slope, in cells.
+@derive(Copy)
+struct Under { at: u64, u: f32, v: f32, height: f32, slope_x: f32, slope_y: f32 }
+
+/// What is under (`x`, `y`), unless that's off the land.
+fn look(ground: Ground, x: f32, y: f32) -> Option<Under> {
+    if !(x >= 0.0 && y >= 0.0 && x < (ground.wide - 1).to_f32() && y < (ground.deep - 1).to_f32()) { return .None }
+    let (i, j) = (x.to_u64(), y.to_u64())
+    let (u, v) = (x - i.to_f32(), y - j.to_f32())
+    let at = j * ground.wide + i
+    let a = ground.heights[at]
+    let b = ground.heights[at + 1]
+    let c = ground.heights[at + ground.wide]
+    let d = ground.heights[at + ground.wide + 1]
+    if !(is_land(a) && is_land(b) && is_land(c) && is_land(d)) { return .None }
+    let height = (a * (1.0 - u) + b * u) * (1.0 - v) + (c * (1.0 - u) + d * u) * v
+    let slope_x = (b - a) * (1.0 - v) + (d - c) * v
+    let slope_y = (c - a) * (1.0 - u) + (d - b) * u
+    .Some(Under { at, u, v, height: height / ground.cell, slope_x: slope_x / ground.cell, slope_y: slope_y / ground.cell })
+}
+
+/// Leave up to `amount` around a drop without raising any place above `limit`. Returns how much was left.
+fn put_down(mut ground: Ground, under: Under, amount: f32, limit: f32) -> f32 {
+    let places = [under.at, under.at + 1, under.at + ground.wide, under.at + ground.wide + 1]
+    let (u, v) = (under.u, under.v)
+    let shares = [(1.0 - u) * (1.0 - v), u * (1.0 - v), (1.0 - u) * v, u * v]
+    let left: f32 = 0.0
+    for k in 0u64..4 {
+        let height = ground.heights[places[k]]
+        let add = std.f32.min(amount * shares[k], std.f32.max(limit - height / ground.cell, 0.0))
+        ground.heights[places[k]] = height + add * ground.cell
+        left += add
+    }
+    left
+}
+
+/// Wear up to `amount` away around a drop without lowering any place below `limit`. Returns how much came away.
+fn wear(mut ground: Ground, under: Under, amount: f32, limit: f32) -> f32 {
+    let (i, j) = (under.at % ground.wide, under.at / ground.wide)
+    // Only the places less than `REACH` away wear, and those closest wear most.
+    let (x0, y0) = (i - std.num.min(i, REACH - 1), j - std.num.min(j, REACH - 1))
+    let (x1, y1) = (std.num.min(i + REACH, ground.wide - 1), std.num.min(j + REACH, ground.deep - 1))
+    let (x, y) = (i.to_f32() + under.u, j.to_f32() + under.v)
+    let reach = (REACH * REACH).to_f32()
+    let whole: f32 = 0.0
+    for py in y0..y1 + 1 {
+        let dy = py.to_f32() - y
+        for px in x0..x1 + 1 {
+            let dx = px.to_f32() - x
+            whole += std.f32.max(reach - dx * dx - dy * dy, 0.0)
+        }
+    }
+    let gone: f32 = 0.0
+    for py in y0..y1 + 1 {
+        let dy = py.to_f32() - y
+        for px in x0..x1 + 1 {
+            let dx = px.to_f32() - x
+            let share = std.f32.max(reach - dx * dx - dy * dy, 0.0) / whole
+            let height = ground.heights[py * ground.wide + px]
+            if !is_land(height) { continue }
+            let take = std.f32.min(amount * share, std.f32.max(height / ground.cell - limit, 0.0))
+            ground.heights[py * ground.wide + px] = height - take * ground.cell
+            gone += take
+        }
+    }
+    gone
+}
+
+/// Let one drop run downhill from (`from_x`, `from_y`).
+fn run_drop(mut ground: Ground, from_x: f32, from_y: f32, strength: f32) {
+    let (x, y) = (from_x, from_y)
+    let (going_x, going_y) = (0.0f32, 0.0f32)
+    let speed: f32 = 1.0
+    let water: f32 = 1.0
+    let load: f32 = 0.0
+    for _ in 0u64..STEPS {
+        if look(ground, x, y) is .Some(here) {
+            going_x = going_x * INERTIA - here.slope_x * (1.0 - INERTIA)
+            going_y = going_y * INERTIA - here.slope_y * (1.0 - INERTIA)
+            let length = std.f32.sqrt(going_x * going_x + going_y * going_y)
+            if !(length > 1.0e-6) { return }
+            going_x /= length
+            going_y /= length
+            x += going_x
+            y += going_y
+            if look(ground, x, y) is .Some(next) {
+                let climb = next.height - here.height
+                // Straight down counts as 1, so cliffs don't fill a drop without limit.
+                let steep = -climb / std.f32.sqrt(1.0 + climb * climb)
+                let room = std.f32.max(steep, 0.01) * speed * water * CARRY * strength
+                if climb > 0.0 {
+                    load -= put_down(mut ground, here, std.f32.min(climb, load), next.height)
+                } else if load > room {
+                    load -= put_down(mut ground, here, (load - room) * PUT_DOWN, here.height)
+                } else {
+                    load += wear(mut ground, here, std.f32.min((room - load) * PICK_UP, -climb), next.height)
+                }
+                speed = std.f32.sqrt(std.f32.max(speed * speed - climb * GRAVITY, 0.0)) * (1.0 - DRAG)
+                if speed < 0.01 { return }
+                water *= 1.0 - DRYING
+            } else { return }
+        } else { return }
+    }
+}
+
+/// Let the rain fall on `ground`.
+pub fn fall(mut ground: Ground, rain: Rain) {
+    if ground.wide < 3 || ground.deep < 3 || !(rain.strength > 0.0) { return }
+    let strength = std.f32.min(rain.strength, 1.0)
+    let chance = std.rand.Rng { state: rain.seed }
+    for _ in 0..rain.drops {
+        let x = chance.range_f32(0.0, (ground.wide - 1).to_f32())
+        let y = chance.range_f32(0.0, (ground.deep - 1).to_f32())
+        run_drop(mut ground, x, y, strength)
+    }
+}

@@ -1,0 +1,85 @@
+namespace raincarve
+
+test "no rain changes nothing" {
+    let g = hills(32)
+    let start = g.heights.clone()
+    fall(mut g, Rain { drops: 0 })
+    assert g.heights == start
+}
+test "rain with no strength changes nothing" {
+    let g = hills(32)
+    let start = g.heights.clone()
+    fall(mut g, Rain { drops: 2000, strength: 0.0 })
+    assert g.heights == start
+}
+test "rain leaves level ground level" {
+    let g = level(32, 7.0)
+    let start = g.heights.clone()
+    fall(mut g, Rain { drops: 2000 })
+    assert g.heights == start
+}
+test "rain wears down a peak" {
+    let g = cone(48)
+    let top = highest(g)
+    fall(mut g, Rain { drops: 6000 })
+    assert highest(g) < top - 0.5
+}
+test "rain never makes new ground" {
+    let g = hills(64)
+    let start = total(g)
+    fall(mut g, Rain { drops: 12000 })
+    assert total(g) <= start + 0.5
+}
+test "more strength moves more ground" {
+    let gentle = hills(64)
+    let strong = hills(64)
+    let start = hills(64)
+    fall(mut gentle, Rain { drops: 8000, strength: 0.2 })
+    fall(mut strong, Rain { drops: 8000, strength: 1.0 })
+    let little: f32 = 0.0
+    let lots: f32 = 0.0
+    for i in 0..start.heights.len() {
+        little += std.f32.abs(gentle.heights[i] - start.heights[i])
+        lots += std.f32.abs(strong.heights[i] - start.heights[i])
+    }
+    assert little > 0.0 && lots > little * 1.5
+}
+test "heavy rain on steep ground makes no spikes or pits" (seed: u64) {
+    let g = hills(48)
+    for i in 0..g.heights.len() { g.heights[i] = g.heights[i] * 6.0 }
+    let top = highest(g)
+    let bottom = lowest(g)
+    fall(mut g, Rain { drops: 40000, strength: 1.0, seed })
+    assert highest(g) <= top + 0.01 && lowest(g) >= bottom - 0.01
+}
+test "the same seed gives the same rain and another seed doesn't" {
+    let a = hills(32)
+    let b = hills(32)
+    let c = hills(32)
+    fall(mut a, Rain { drops: 1000, seed: 5 })
+    fall(mut b, Rain { drops: 1000, seed: 5 })
+    fall(mut c, Rain { drops: 1000, seed: 6 })
+    assert a.heights == b.heights && a.heights != c.heights
+}
+test "rain carves the same shape at any size" {
+    let small = hills(32)
+    let big = hills(32)
+    big.cell = 8.0
+    for i in 0..big.heights.len() { big.heights[i] = big.heights[i] * 8.0 }
+    fall(mut small, Rain { drops: 1500 })
+    fall(mut big, Rain { drops: 1500 })
+    assert small.heights != hills(32).heights
+    for i in 0..big.heights.len() { assert std.f32.abs(big.heights[i] / 8.0 - small.heights[i]) < 0.02 }
+}
+test "rain never fills in places with no land" {
+    let g = hills(32)
+    for i in 0..g.heights.len() { if i % 32 > 20 { g.heights[i] = HOLE } }
+    fall(mut g, Rain { drops: 5000, strength: 1.0 })
+    for i in 0..g.heights.len() { assert is_land(g.heights[i]) == (i % 32 <= 20) }
+}
+test "rain leaves gullies, not needles" {
+    let g = hills(128)
+    assert needles(g) == 0
+    fall(mut g, Rain { drops: 128 * 128 * 2 })
+    assert needles(g) < 8
+}

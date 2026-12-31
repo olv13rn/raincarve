@@ -1,0 +1,13 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/raincarve
+/raincarve.h
+/raincarve.zip
+/addon/raincarve.dylib
+__pycache__/

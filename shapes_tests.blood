@@ -1,0 +1,93 @@
+namespace raincarve
+
+/// A square of hills, `side` places along each side.
+fn hills(side: u64) -> Ground {
+    let heights: Vec<f32> = []
+    for i in 0..side * side {
+        let x = (i % side).to_f32() / side.to_f32() * 9.0
+        let y = (i / side).to_f32() / side.to_f32() * 9.0
+        heights.push((std.f32.sin(x) * std.f32.cos(y) + std.f32.sin(x * 2.3 + y * 1.7) * 0.4) * side.to_f32() * 0.12)
+    }
+    Ground { heights, wide: side, deep: side }
+}
+
+/// A cone in the middle of a square.
+fn cone(side: u64) -> Ground {
+    let heights: Vec<f32> = []
+    let middle = (side - 1).to_f32() / 2.0
+    for i in 0..side * side {
+        let x = (i % side).to_f32() - middle
+        let y = (i / side).to_f32() - middle
+        heights.push(side.to_f32() - std.f32.sqrt(x * x + y * y))
+    }
+    Ground { heights, wide: side, deep: side }
+}
+
+fn level(side: u64, height: f32) -> Ground {
+    let heights: Vec<f32> = []
+    for _ in 0..side * side { heights.push(height) }
+    Ground { heights, wide: side, deep: side }
+}
+
+fn copy_of(g: Ground) -> Ground {
+    Ground { heights: g.heights.clone(), wide: g.wide, deep: g.deep, left: g.left, front: g.front, cell: g.cell }
+}
+
+fn total(g: Ground) -> f64 {
+    let sum: f64 = 0.0
+    for h in g.heights { if is_land(h) { sum += h.to_f64() } }
+    sum
+}
+
+fn highest(g: Ground) -> f32 {
+    let top = HOLE
+    for h in g.heights { top = std.f32.max(top, h) }
+    top
+}
+
+fn lowest(g: Ground) -> f32 {
+    let low = std.f32.MAX
+    for h in g.heights { if is_land(h) { low = std.f32.min(low, h) } }
+    low
+}
+
+fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.001 }
+
+/// The points of a mesh with one point for each place in `g`.
+fn points_of(g: Ground) -> Vec<f32> {
+    let points: Vec<f32> = []
+    for i in 0..g.heights.len() {
+        points.push(g.left + (i % g.wide).to_f32() * g.cell)
+        points.push(g.front + (i / g.wide).to_f32() * g.cell)
+        points.push(g.heights[i])
+    }
+    points
+}
+
+/// The triangles of that mesh.
+fn corners_of(g: Ground) -> Vec<u32> {
+    let corners: Vec<u32> = []
+    for y in 0..g.deep - 1 {
+        for x in 0..g.wide - 1 {
+            let at = y * g.wide + x
+            for c in [at, at + 1, at + g.wide, at + 1, at + g.wide + 1, at + g.wide] { corners.push(c.to_u32()) }
+        }
+    }
+    corners
+}
+
+/// How many places stick up above everything around them by more than a third of a cell.
+fn needles(g: Ground) -> u64 {
+    let count: u64 = 0
+    for y in 1..g.deep - 1 {
+        for x in 1..g.wide - 1 {
+            let at = y * g.wide + x
+            let around = HOLE
+            for next in [at - g.wide - 1, at - g.wide, at - g.wide + 1, at - 1, at + 1, at + g.wide - 1, at + g.wide, at + g.wide + 1] {
+                around = std.f32.max(around, g.heights[next])
+            }
+            if g.heights[at] > around + g.cell * 0.33 { count += 1 }
+        }
+    }
+    count
+}

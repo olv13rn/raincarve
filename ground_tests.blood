@@ -1,0 +1,68 @@
+namespace raincarve
+
+test "reads the heights of a tilted sheet between its points" {
+    let points = [0.0f32, 0.0, 0.0, 4.0, 0.0, 8.0, 4.0, 4.0, 8.0, 0.0, 4.0, 0.0]
+    let g = read_ground(points, [0u32, 1, 2, 0, 2, 3], 5, 5, 0.0, 0.0, 1.0)
+    assert g.heights.len() == 25
+    for i in 0..g.heights.len() { assert near(g.heights[i], (i % 5).to_f32() * 2.0) }
+}
+test "reads the same ground whichever way its triangles face" {
+    let points = [0.0f32, 0.0, 3.0, 2.0, 0.0, 3.0, 0.0, 2.0, 3.0]
+    let g = read_ground(points, [0u32, 2, 1], 3, 3, 0.0, 0.0, 1.0)
+    assert g.heights.len() == 9 && near(g.heights[0], 3.0) && near(g.heights[2], 3.0)
+}
+test "a place outside every triangle has no land" {
+    let points = [0.0f32, 0.0, 3.0, 2.0, 0.0, 3.0, 0.0, 2.0, 3.0]
+    let g = read_ground(points, [0u32, 1, 2], 3, 3, 0.0, 0.0, 1.0)
+    assert g.heights.len() == 9 && !is_land(g.heights[8])
+}
+test "only the top of overlapping ground counts" {
+    let points = [
+        0.0f32, 0.0, 1.0, 9.0, 0.0, 1.0, 0.0, 9.0, 1.0
+        0.0, 0.0, 5.0, 9.0, 0.0, 5.0, 0.0, 9.0, 5.0
+    ]
+    let up = read_ground(points, [0u32, 1, 2, 3, 4, 5], 2, 2, 0.0, 0.0, 1.0)
+    let down = read_ground(points, [3u32, 4, 5, 0, 1, 2], 2, 2, 0.0, 0.0, 1.0)
+    assert up.heights.len() == 4 && near(up.heights[3], 5.0)
+    assert down.heights.len() == 4 && near(down.heights[3], 5.0)
+}
+test "moves points by the change in the ground beneath them" {
+    let before = level(3, 5.0)
+    let after = copy_of(before)
+    after.heights[4] = 3.0
+    let points = [1.0f32, 1.0, 5.0, 0.5, 1.0, 5.0, 0.0, 0.0, 5.0]
+    move_points(mut points, before, before, after, false)
+    assert near(points[2], 3.0) && near(points[5], 4.0) && near(points[8], 5.0)
+    assert near(points[0], 1.0) && near(points[1], 1.0)
+}
+test "leaves the underside of a solid block alone" {
+    let before = level(3, 5.0)
+    let points = [1.0f32, 1.0, 0.0, 1.0, 1.0, 5.0]
+    move_points(mut points, before, before, level(3, 4.0), false)
+    assert near(points[2], 0.0) && near(points[5], 4.0)
+}
+test "coarser ground is the average of the land around each place" {
+    let fine = level(5, 2.0)
+    fine.heights[0] = 6.0
+    fine.heights[24] = HOLE
+    let g = coarser(fine, 2)
+    assert g.wide == 3 && g.deep == 3 && near(g.cell, 2.0)
+    assert near(g.heights[0], 3.0) && near(g.heights[4], 2.0) && near(g.heights[8], 2.0)
+}
+test "blending counts everything exactly once" {
+    for t in [0.0f32, 0.25, 0.5, 1.0] {
+        for smooth in [true, false] {
+            let s = shares(t, smooth)
+            assert near(s[0] + s[1] + s[2] + s[3], 1.0)
+        }
+    }
+}
+test "old bumps go where ground was worn on one side and filled on the other" {
+    let before = level(6, 5.0)
+    let after = level(6, 5.0)
+    for i in 0..36 { after.heights[i] = if i % 6 < 3 { 3.0 } else { 7.0 } }
+    // Halfway between them the ground is as high as it was, with a small bump on it.
+    let points = [2.5f32, 2.5, 5.4]
+    move_points(mut points, before, before, after, true)
+    assert std.f32.abs(points[2] - 5.0) < 0.1
+}

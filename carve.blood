@@ -1,0 +1,55 @@
+/// The one function that Blender calls.
+namespace raincarve
+
+@derive(Copy, Eq, Show)
+pub enum Carved { Done, TooSmall, BadMesh }
+
+/// Let rain fall on a mesh with about `across` points along its longest side. `detail` is how many places to look at
+/// along that side, and `amount` how many drops fall on each.
+pub fn carve(mut points: [f32], corners: [u32], across: u64, detail: u64, amount: f32, strength: f32, seed: u64) -> Carved {
+    if points.len() % 3 != 0 || corners.len() % 3 != 0 { return .BadMesh }
+    let count = points.len() / 3
+    for c in corners { if c.to_u64() >= count { return .BadMesh } }
+    for p in points { if !std.f32.is_finite(p) { return .BadMesh } }
+    if corners.len() == 0 { return .TooSmall }
+
+    let (left, front) = (std.f32.MAX, std.f32.MAX)
+    let (right, back) = (-std.f32.MAX, -std.f32.MAX)
+    for c in corners {
+        let at = c.to_u64() * 3
+        left = std.f32.min(left, points[at])
+        right = std.f32.max(right, points[at])
+        front = std.f32.min(front, points[at + 1])
+        back = std.f32.max(back, points[at + 1])
+    }
+    let cell = std.f32.max(right - left, back - front) / (std.num.clamp(std.num.min(detail, across), 8, 4096) - 1).to_f32()
+    if !(cell > 0.0) || !std.f32.is_finite(cell) { return .TooSmall }
+    // The slack stops rounding from adding a line past the last point.
+    let wide = std.f32.ceil((right - left) / cell - 0.001).to_u64() + 1
+    let deep = std.f32.ceil((back - front) / cell - 0.001).to_u64() + 1
+    if wide < 3 || deep < 3 { return .TooSmall }
+
+    // Look at every point of a mesh that's finer than the detail, then average them, so none is missed.
+    let step = std.num.clamp((across + detail - 1) / std.num.max(detail, 1), 1, 16)
+    let top = read_ground(
+        points, corners, (wide - 1) * step + 1, (deep - 1) * step + 1, left, front, cell / step.to_f32()
+    )
+    let before = coarser(top, step)
+    let after = Ground { heights: before.heights.clone(), wide, deep, left, front, cell }
+    let land: u64 = 0
+    for h in before.heights { if is_land(h) { land += 1 } }
+    if land == 0 { return .TooSmall }
+    // Drops that land off the mesh do nothing, so count the whole grid to give each place on it its share.
+    let drops = (std.f32.clamp(amount, 0.0, 1000.0) * (wide * deep).to_f32()).to_u64()
+    fall(mut after, Rain { drops, strength, seed })
+    move_points(mut points, top, before, after, step > 1)
+    .Done
+}
+
+/// `carve` for Blender. Returns 0 when it's done, 1 when the mesh is too small and 2 when it's broken.
+@export("raincarve_carve")
+pub fn raincarve_carve(
+    mut points: [f32], corners: [u32], across: u64, detail: u64, amount: f32, strength: f32, seed: u64
+) -> i32 {
+    match carve(mut points, corners, across, detail, amount, strength, seed) { .Done => 0, .TooSmall => 1, .BadMesh => 2 }
+}

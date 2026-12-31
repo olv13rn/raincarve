@@ -1,0 +1,57 @@
+namespace raincarve
+
+test "carves a mesh without moving its points sideways" {
+    let g = hills(40)
+    let points = points_of(g)
+    let start = points.clone()
+    assert carve(mut points, corners_of(g), 40, 40, 4.0, 1.0, 1) == .Done
+    let moved: u64 = 0
+    for i in 0..points.len() {
+        if i % 3 != 2 { assert points[i] == start[i] } else if points[i] != start[i] { moved += 1 }
+    }
+    assert moved > 400
+}
+test "carves a solid block and keeps its flat base" {
+    let g = cone(24)
+    let points = points_of(g)
+    let corners = corners_of(g)
+    let base = points.len() / 3
+    for p in points_of(level(24, -30.0)) { points.push(p) }
+    for c in corners_of(g) { corners.push(c + base.to_u32()) }
+    assert carve(mut points, corners, 24, 24, 4.0, 1.0, 1) == .Done
+    for i in base..points.len() / 3 { assert points[i * 3 + 2] == -30.0 }
+    assert points[(12 * 24 + 12) * 3 + 2] < g.heights[12 * 24 + 12]
+}
+test "a mesh standing on its edge has no ground to carve" {
+    let points = [0.0f32, 0.0, 0.0, 4.0, 0.0, 0.0, 4.0, 0.0, 4.0]
+    assert carve(mut points, [0u32, 1, 2], 32, 32, 1.0, 0.5, 1) == .TooSmall
+}
+test "an empty mesh is too small" {
+    let points: Vec<f32> = []
+    assert carve(mut points, [], 32, 32, 1.0, 0.5, 1) == .TooSmall
+}
+test "refuses a mesh whose triangles use points that don't exist" {
+    let points = [0.0f32, 0.0, 0.0, 4.0, 0.0, 0.0, 4.0, 4.0, 4.0]
+    assert carve(mut points, [0u32, 1, 7], 32, 32, 1.0, 0.5, 1) == .BadMesh
+}
+test "refuses a mesh with a point that isn't a number" {
+    let points = [0.0f32, 0.0, 0.0, 4.0, 0.0, std.f32.INFINITY - std.f32.INFINITY, 4.0, 4.0, 4.0]
+    assert carve(mut points, [0u32, 1, 2], 32, 32, 1.0, 0.5, 1) == .BadMesh
+}
+test "low detail smooths away old bumps where the rain moved the ground" {
+    let g = hills(96)
+    for i in 0..g.heights.len() {
+        g.heights[i] = g.heights[i] + std.f32.sin((i % 96).to_f32() * 2.1) * std.f32.cos((i / 96).to_f32() * 1.9) * 0.4
+    }
+    let points = points_of(g)
+    assert carve(mut points, corners_of(g), 96, 24, 3.0, 0.6, 1) == .Done
+    // How sharply the ground bends from one point to the next, where rain moved it by more than a point's width.
+    let old: f32 = 0.0
+    let new: f32 = 0.0
+    for i in 0..g.heights.len() {
+        if i % 96 == 0 || i % 96 == 95 || std.f32.abs(points[i * 3 + 2] - g.heights[i]) < 1.0 { continue }
+        old += std.f32.abs(g.heights[i - 1] - g.heights[i] * 2.0 + g.heights[i + 1])
+        new += std.f32.abs(points[i * 3 - 1] - points[i * 3 + 2] * 2.0 + points[i * 3 + 5])
+    }
+    assert old > 0.0 && new < old * 0.5
+}
