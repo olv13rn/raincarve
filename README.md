@@ -7,7 +7,7 @@ releasing it for anyone to use.
 
 *Before and after, on the default settings.*
 
-It lets thousands of simulated raindrops run downhill. They wear gullies into the slopes and leave the ground they carried
+It lets thousands of simulated raindrops run downhill. They wear into the slopes and leave the ground 
 on the valley floors, like real rain does over thousands of years. Only the shape of the ground changes: it doesn't add
 water or colours.
 
